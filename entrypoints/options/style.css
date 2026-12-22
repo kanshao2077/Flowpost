@@ -1624,3 +1624,6 @@ select {
     gap: 3px;
   }
 }
+
+.draft-status { font-size: 12px; font-weight: 500; opacity: .82; }
+.composer-actions, .log-actions { flex-wrap: wrap; }

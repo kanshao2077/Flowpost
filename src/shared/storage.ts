@@ -35,6 +35,7 @@ export async function saveDraft(draft: DraftSnapshot): Promise<void> {
   await browser.storage.local.set({
     [STORAGE_KEYS.DRAFT]: {
       ...draft,
+      mode: "draft",
       updatedAt: Date.now()
     }
   });
@@ -51,6 +52,10 @@ export async function saveJobState(job: JobState): Promise<void> {
   });
 }
 
+export async function clearJobLog(): Promise<void> {
+  await browser.storage.local.remove(STORAGE_KEYS.JOB);
+}
+
 export async function getHiddenPlatforms(): Promise<PlatformId[]> {
   const result = await browser.storage.local.get(STORAGE_KEYS.HIDDEN_PLATFORMS);
   const stored = result[STORAGE_KEYS.HIDDEN_PLATFORMS];
@@ -65,11 +70,11 @@ export async function saveHiddenPlatforms(platforms: PlatformId[]): Promise<void
   });
 }
 
-export function onJobStateChanged(callback: (job: JobState) => void): () => void {
+export function onJobStateChanged(callback: (job: JobState | undefined) => void): () => void {
   const listener: Parameters<typeof browser.storage.onChanged.addListener>[0] = (changes, areaName): void => {
     if (areaName !== "local") return;
     const change = changes[STORAGE_KEYS.JOB];
-    if (!change?.newValue) return;
+    if (!change) return;
     callback(change.newValue as JobState);
   };
 

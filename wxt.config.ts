@@ -4,9 +4,9 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   manifest: {
     name: "来一发 FlowPost",
-    description: "Fill and optionally publish text plus up to nine images to Jike, X, Xiaohongshu, Douyin, WeChat Channels, Watcha, Substack, and LinkedIn.",
-    version: "0.1.6",
-    permissions: ["storage", "tabs", "tabGroups", "windows", "unlimitedStorage"],
+    description: "为多个社交平台准备图文。选择目标后自动填写草稿，逐个平台检查结果，支持本地保存和单独重试。",
+    version: "0.1.8",
+    permissions: ["storage", "tabs", "tabGroups", "unlimitedStorage"],
     host_permissions: [
       "https://x.com/*",
       "https://twitter.com/*",

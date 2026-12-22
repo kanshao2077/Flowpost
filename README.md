@@ -55,27 +55,10 @@ FlowPost 的思路很克制：帮你把内容填好，停在发布前，让你�
 
 ## 🧩 安装方式
 
-如果你只是使用插件，优先用 Release 压缩包，不用命令行。
-
-1. 打开 GitHub Releases 页面：
-
-```text
-https://github.com/kanshao2077/Flowpost/releases
-```
-
-2. 下载最新版本里的 zip 文件，例如：
-
-```text
-flowpost-0.1.6-chrome.zip
-```
-
-3. 解压这个 zip。
-4. 打开 Chrome 或 Edge：`chrome://extensions/`
-5. 打开右上角「开发者模式」。
-6. 点击「加载已解压的扩展程序」。
-7. 选择刚刚解压出来的文件夹。
-
-注意：浏览器加载的是“解压后的文件夹”，不是 zip 文件本身。
+1. 从 [GitHub Releases](https://github.com/kanshao2077/Flowpost/releases/latest) 下载扩展安装包。v0.1.8 的文件名为 `FlowPost-0.1.8.zip`。
+2. 将 ZIP 解压到固定的文件夹，确认其中有 `manifest.json`。
+3. 在 Chrome 打开 `chrome://extensions/`，或在 Edge 打开 `edge://extensions/`。
+4. 开启「开发者模式」，点击「加载已解压的扩展程序」，选择刚才包含 `manifest.json` 的文件夹。
 
 ## 🛠️ 用源码安装
 
@@ -86,7 +69,7 @@ flowpost-0.1.6-chrome.zip
 ```bash
 git clone https://github.com/kanshao2077/Flowpost.git
 cd Flowpost
-npm install
+npm ci
 npm run build
 ```
 
@@ -102,12 +85,12 @@ npm run build
 
 ## ⚙️ 怎么使用
 
-1. 先在浏览器里登录好即刻、X、小红书、抖音、视频号、观猹、Substack、LinkedIn。
+1. 在浏览器中登录这次要使用的平台。
 2. 点击浏览器右上角的「来一发」插件图标。
 3. 在文案框里输入内容。
 4. 粘贴图片，或者点击图片区域选择图片。
 5. 需要多图时，最多 9 张，可以拖动缩略图排序。
-6. 选择要分发的平台。
+6. 勾选要分发的平台。首次打开时默认不勾选任何平台。
 7. 如果选了即刻，记得选择圈子。
 8. 建议先用「填充草稿」模式。
 9. 点击「开始分发」。
@@ -122,11 +105,11 @@ FlowPost 会打开各个平台的发布页，并把这些标签页放进同一�
 
 默认模式。FlowPost 只负责把文字和图片填进去，不帮你点发布。
 
-这个模式最稳，适合日常使用。
+每次重新打开工作台都会回到草稿模式。填写期间，所选平台可能会接收图片并自动保存草稿。
 
 ### 尝试自动发布
 
-FlowPost 会尝试点击发布按钮。
+执行前会列出目标平台、文案预览和图片数量。确认后，FlowPost 会在支持的平台尝试点击发布按钮。单个平台重试时也需要确认，请先核实平台上的实际结果。
 
 这个功能是实验性的。点击按钮不等于已经公开发布；确认平台页面发布成功后，再回到日志点击「确认已发布」。小红书、抖音、视频号和观猹仍固定停在发布前。
 
@@ -163,7 +146,7 @@ Release 压缩包是已经构建好的插件。
 源码是给开发和修改用的。
 
 ```text
-git clone -> npm install -> npm run build -> Chrome 加载 .output/chrome-mv3
+git clone -> npm ci -> npm run build -> Chrome 加载 .output/chrome-mv3
 ```
 
 如果只是换电脑使用，优先用 Release 压缩包。
@@ -200,7 +183,7 @@ https://example.com
 
 ## 💾 本地保存和隐私
 
-FlowPost 没有后端。
+FlowPost 没有后端。你可以单独清除最近一次任务记录并保留当前草稿。清除本机记录不会撤回目标平台已收到的内容。详见[隐私政策](./PRIVACY.md)。
 
 本地会保存：
 
@@ -227,17 +210,7 @@ npm run zip        # 打包 zip
 npm run typecheck  # 类型检查
 ```
 
-发布 Release 前，先执行：
-
-```bash
-npm run zip
-```
-
-然后把生成的 zip 上传到 GitHub Release，例如：
-
-```text
-.output/flowpost-0.1.6-chrome.zip
-```
+发布前运行 `npm run typecheck` 和 `npm run zip`，核对生成的安装包根目录包含 `manifest.json`。同一版本在 GitHub Releases 和 Chrome 应用商店使用同一份 ZIP。
 
 ## 🧩 项目结构
 

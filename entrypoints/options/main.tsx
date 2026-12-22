@@ -28,7 +28,6 @@ import {
 } from "../../src/shared/messages";
 import {
   DEFAULT_JIKE_CIRCLE,
-  DEFAULT_PLATFORMS,
   JIKE_CIRCLES,
   PLATFORM_ORDER,
   getPlatform,
@@ -36,6 +35,7 @@ import {
   type PublishMode
 } from "../../src/shared/platforms";
 import {
+  clearJobLog,
   getDraft,
   getHiddenPlatforms,
   getJobState,
@@ -72,7 +72,7 @@ const FAQ_ITEMS = [
   },
   {
     question: "草稿和自动发布有什么区别？",
-    answer: "填充草稿会停在发布前；尝试自动发布只代表插件点击了发布按钮。只有你在日志里确认后，FlowPost 才会记为发布成功。"
+    answer: "填充草稿会把图文交给所选平台，平台可能自动保存。自动发布前会再次确认，重新打开工作台默认回到草稿模式。只有你在日志里确认后，FlowPost 才会记为发布成功。"
   },
   {
     question: "怎么检查文案排版？",
@@ -102,7 +102,7 @@ const FAQ_ITEMS = [
 function App(): React.JSX.Element {
   const [text, setText] = useState("");
   const [images, setImages] = useState<MediaAttachment[]>([]);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformId[]>(DEFAULT_PLATFORMS);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformId[]>([]);
   const [hiddenPlatforms, setHiddenPlatforms] = useState<PlatformId[]>([]);
   const [platformManagerOpen, setPlatformManagerOpen] = useState(false);
   const [mode, setMode] = useState<PublishMode>("draft");
@@ -113,6 +113,7 @@ function App(): React.JSX.Element {
   const [error, setError] = useState<string | undefined>();
   const [loginResults, setLoginResults] = useState<Partial<Record<PlatformId, PlatformResult>>>({});
   const [loginChecking, setLoginChecking] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("读取中");
   const [ready, setReady] = useState(false);
   const [imageProcessing, setImageProcessing] = useState(false);
   const [draggedImageId, setDraggedImageId] = useState<string | undefined>();
@@ -129,15 +130,16 @@ function App(): React.JSX.Element {
       setText(draft.text);
       setImages(draft.images.slice(0, MAX_IMAGES));
       setHiddenPlatforms(storedHiddenPlatforms);
-      const visiblePlatforms = PLATFORM_ORDER.filter((platform) => !storedHiddenPlatforms.includes(platform));
       const storedPlatforms = normalizePlatformSelection(draft.selectedPlatforms).filter(
         (platform) => !storedHiddenPlatforms.includes(platform)
       );
-      setSelectedPlatforms(draft.updatedAt ? storedPlatforms : visiblePlatforms);
-      setMode(draft.mode);
+      setSelectedPlatforms(draft.updatedAt ? storedPlatforms : []);
+      setMode("draft");
       setJikeCircle(normalizeJikeCircleSelection(draft.jikeCircle));
       setJob(storedJob);
       setReady(true);
+    }).catch(() => {
+      if (mounted) { setSaveStatus("读取失败"); setError("本机草稿暂时无法读取，请刷新后再编辑。"); }
     });
 
     const unsubscribe = onJobStateChanged((nextJob) => {
@@ -153,19 +155,23 @@ function App(): React.JSX.Element {
   useEffect(() => {
     if (!ready) return;
 
-    const timeoutId = window.setTimeout(() => {
-      void saveDraft({
-        text,
-        image: images[0],
-        images,
-        selectedPlatforms,
-        mode,
-        jikeCircle,
-        updatedAt: Date.now()
-      });
-    }, 300);
-
-    return () => window.clearTimeout(timeoutId);
+    let live = true;
+    let pending = true;
+    setSaveStatus("保存中");
+    const persist = () => {
+      if (!pending) return;
+      pending = false;
+      void saveDraft({ text, images, selectedPlatforms, mode: "draft", jikeCircle, updatedAt: Date.now() })
+        .then(() => { if (live) setSaveStatus("已存本机"); })
+        .catch(() => { if (live) setSaveStatus("保存失败，请备份文案"); });
+    };
+    const timer = window.setTimeout(persist, 300);
+    window.addEventListener("pagehide", persist);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", persist);
+    };
   }, [images, jikeCircle, mode, ready, selectedPlatforms, text]);
 
   useEffect(() => {
@@ -191,10 +197,10 @@ function App(): React.JSX.Element {
   }, [circleQuery, jikeCircle]);
   const isRunning = job?.status === "running";
   const characterCount = text.trim().length;
-  const canStart = characterCount > 0 && selectedPlatforms.length > 0 && !isRunning && !imageProcessing;
+  const canStart = ready && !loginChecking && characterCount > 0 && selectedPlatforms.length > 0 && !isRunning && !imageProcessing;
   const jikeSelected = selectedPlatforms.includes("jike");
   const modeLabel = mode === "draft" ? "草稿" : "自动";
-  const canRetrySinglePlatform = characterCount > 0 && !isRunning;
+  const canRetrySinglePlatform = ready && characterCount > 0 && !isRunning && !imageProcessing && !loginChecking;
 
   useEffect(() => {
     if (!circleMenuOpen) return;
@@ -359,6 +365,8 @@ function App(): React.JSX.Element {
   }
 
   function clearContent(): void {
+    if (!window.confirm("清空当前文案与图片？此操作不会影响已填入各平台的内容。")) return;
+    setMode("draft");
     setText("");
     setImages([]);
     setError(undefined);
@@ -416,6 +424,12 @@ function App(): React.JSX.Element {
       return;
     }
 
+    if (mode === "auto") {
+      const names = platforms.map(id => getPlatform(id).label).join("、");
+      const preview = text.trim().slice(0, 100);
+      if (!window.confirm(`将向 ${names} 填写图文，并在支持的平台尝试直接发布。\n\n${preview}${text.trim().length > 100 ? "…" : ""}\n\n共 ${images.length} 张图片。请核实账号和内容，确认继续？`)) return;
+    }
+
     const request: DistributionRequest = {
       id: crypto.randomUUID(),
       text: text.trim(),
@@ -428,10 +442,13 @@ function App(): React.JSX.Element {
       createdAt: Date.now()
     };
 
-    const response = (await browser.runtime.sendMessage({
-      type: MESSAGE_TYPES.START_DISTRIBUTION,
-      payload: request
-    })) as StartDistributionResponse;
+    let response: StartDistributionResponse;
+    try {
+      response = await browser.runtime.sendMessage({ type: MESSAGE_TYPES.START_DISTRIBUTION, payload: request });
+    } catch {
+      setError("连接中断，请先检查各平台草稿与发布状态，避免重复操作。");
+      return;
+    }
 
     if (!response.ok) {
       setError(response.error ?? "分发任务启动失败。");
@@ -546,7 +563,8 @@ function App(): React.JSX.Element {
             <div className="module-head">
               <span>文案</span>
               <div className="composer-actions">
-                <button className="micro-button" type="button" onClick={clearContent} disabled={!text && !images.length}>
+                <span className="draft-status" role="status">{saveStatus}</span>
+                <button className="micro-button" type="button" onClick={clearContent} disabled={isRunning || imageProcessing || (!text && !images.length)}>
                   <Eraser size={13} />
                   <span>清空图文</span>
                 </button>
@@ -556,7 +574,7 @@ function App(): React.JSX.Element {
             <textarea
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="写好再发。"
+              disabled={!ready} aria-label="文案" placeholder="写好再发。"
               spellCheck={false}
             />
           </section>
@@ -711,8 +729,8 @@ function App(): React.JSX.Element {
                 <Settings2 size={13} />
                 <span>{hiddenPlatforms.length ? `管理 · 隐藏 ${hiddenPlatforms.length}` : "管理平台"}</span>
               </button>
-              <button className="micro-button" type="button" onClick={() => setSelectedPlatforms(visiblePlatforms)}>
-                全选
+              <button className="micro-button" type="button" onClick={() => setSelectedPlatforms(selectedPlatforms.length === visiblePlatforms.length ? [] : visiblePlatforms)}>
+                {selectedPlatforms.length > 0 && selectedPlatforms.length === visiblePlatforms.length ? "取消全选" : "全选"}
               </button>
             </div>
           </div>
@@ -869,6 +887,11 @@ function App(): React.JSX.Element {
           <div className="module-head">
             <span>日志</span>
             <div className="log-actions">
+              {job && !isRunning && <button className="micro-button" type="button" onClick={() => {
+                if (window.confirm("清除本机最近一次任务记录和随附图文？当前草稿将保留。")) {
+                  void clearJobLog().then(() => setJob(undefined)).catch(() => setError("清除记录失败，请重试。"));
+                }
+              }}>清除记录</button>}
               <span className="job-state">{formatJobStatus(job)}</span>
             </div>
           </div>
@@ -967,7 +990,7 @@ function ModeButton(props: {
   onClick: () => void;
 }): React.JSX.Element {
   return (
-    <button className={`mode-button ${props.active ? "active" : ""}`} type="button" onClick={props.onClick}>
+    <button className={`mode-button ${props.active ? "active" : ""}`} type="button" aria-pressed={props.active} onClick={props.onClick}>
       {props.icon}
       <span>{props.label}</span>
     </button>

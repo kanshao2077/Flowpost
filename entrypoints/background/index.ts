@@ -14,6 +14,7 @@ import {
 import { getJobState, saveDraft, saveJobState } from "../../src/shared/storage";
 import type { DistributionRequest, JobState, PlatformFillPayload, PlatformResult } from "../../src/shared/types";
 
+let distributing = false;
 const cancelledJobIds = new Set<string>();
 const DISTRIBUTION_TAB_GROUP_STORAGE_KEY = "contentDistributor:distributionTabGroupId";
 const DISTRIBUTION_TAB_GROUP_TITLE = "FlowPost 分发";
@@ -24,7 +25,7 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (!isRuntimeMessage(message)) return undefined;
+    if (_sender.url !== browser.runtime.getURL("/options.html") || !isRuntimeMessage(message)) return undefined;
 
     if (message.type === MESSAGE_TYPES.GET_JOB_STATE) {
       void getJobState()
@@ -35,7 +36,13 @@ export default defineBackground(() => {
     }
 
     if (message.type === MESSAGE_TYPES.START_DISTRIBUTION) {
+      if (distributing) {
+        sendResponse({ ok: false, error: "已有任务正在分发，请稍后再试。" });
+        return false;
+      }
+      distributing = true;
       void runDistribution(message.payload)
+        .finally(() => { distributing = false; cancelledJobIds.delete(message.payload.id); })
         .then((job): StartDistributionResponse => ({ ok: true, job }))
         .catch((error): StartDistributionResponse => ({ ok: false, error: describeError(error) }))
         .then(sendResponse);
@@ -94,12 +101,12 @@ async function runDistribution(request: DistributionRequest): Promise<JobState> 
     images
   };
 
-  await saveDraft({
+  if (!request.reuseExistingGroup) await saveDraft({
     text: request.text,
     image: images[0],
     images,
     selectedPlatforms: request.platforms,
-    mode: request.mode,
+    mode: "draft",
     jikeCircle: request.jikeCircle,
     updatedAt: Date.now()
   });
@@ -445,7 +452,12 @@ async function sendFillMessageWithRetry(
     if (await isJobCancelled(jobId)) return { ok: false, error: "分发已停止" };
 
     try {
-      await browser.tabs.get(tabId);
+      const { url } = await browser.tabs.get(tabId);
+      const expected = new URL(getPlatform(payload.platform).composeUrl);
+      const current = url && new URL(url);
+      if (!current || current.protocol !== "https:" || current.hostname !== expected.hostname) {
+        return { ok: false, error: "平台页面发生跳转，已停止填写。请确认已登录后重试。" };
+      }
     } catch {
       return { ok: false, error: "标签页已关闭" };
     }
@@ -457,6 +469,9 @@ async function sendFillMessageWithRetry(
       });
     } catch (error) {
       lastError = describeError(error);
+      if (!lastError.includes("Receiving end does not exist")) {
+        return {ok:false, error:"无法确认填写结果，请先核对平台页面，避免重复发布。"};
+      }
       await sleep(500);
     }
   }
